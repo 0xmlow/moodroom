@@ -1,0 +1,1541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mood Room / Blossom</title>
+
+  <!-- ============================================================
+       EXTERNAL DEPENDENCIES
+       - Playfair Display: Serif display font (Georgia web substitute
+         per Blossom brand guidelines)
+       - ethers.js v6: Ethereum library for wallet connection and
+         NFT minting via smart contract interaction
+       ============================================================ -->
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.1/ethers.min.js" crossorigin="anonymous"></script>
+
+  <style>
+    /* ==========================================================
+       RESET & BASE STYLES
+       Using Blossom brand palette:
+         Primary BG: #0D0D0D (Black)
+         Text: #F0F4F8 (Cloud)
+         Accent: #2962FF (Electric Blue)
+         Secondary accent: #3DFFC0 (Mint Green)
+         Muted text: #8899AA (Slate)
+         Card surfaces: #141820 (Dark Card)
+         Dividers: #2A3040
+       Typography: Calibri (body), Playfair Display/Georgia (display)
+       ========================================================== */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: Calibri, 'Segoe UI', sans-serif; /* Blossom body font */
+      min-height: 100vh;
+      background: #0D0D0D;    /* Blossom primary black */
+      color: #F0F4F8;          /* Blossom Cloud for text on dark */
+      overflow-x: hidden;
+      transition: color 0.6s;
+    }
+
+    /* ==========================================================
+       FULLSCREEN ANIMATED BACKGROUND CANVAS
+       This canvas sits behind all content (z-index: 0, fixed).
+       JavaScript draws a generative particle flow field on it,
+       with colors that smoothly transition when the user picks
+       a new "mood."
+       ========================================================== */
+    #bg-canvas {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: 0;
+    }
+
+    /* All visible UI sits above the background canvas */
+    .content {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ==========================================================
+       HEADER
+       Features the "MOOD ROOM" title in Playfair Display (serif),
+       all-caps with wide letter spacing, plus a Blossom Electric
+       Blue accent bar underneath.
+       ========================================================== */
+    header {
+      text-align: center;
+      padding: 2.5rem 1rem 0.5rem;
+    }
+
+    header h1 {
+      font-family: 'Playfair Display', Georgia, serif; /* Blossom display font */
+      font-size: 3rem;
+      letter-spacing: 0.25em;      /* Wide tracking per brand guidelines */
+      text-transform: uppercase;
+      color: #fff;
+      text-shadow: 0 0 30px rgba(41,98,255,0.4); /* Subtle blue glow */
+    }
+
+    header p {
+      margin-top: 0.5rem;
+      opacity: 0.5;
+      font-size: 0.9rem;
+      letter-spacing: 0.05em;
+      color: #8899AA;  /* Blossom Slate for muted text */
+    }
+
+    /* ==========================================================
+       BLOSSOM ICON STRIP
+       Displays all 7 modular Blossom icons in a horizontal row.
+       Icons are black SVGs inverted to white via CSS filter.
+       They scale and rotate on hover for playful interaction.
+       ========================================================== */
+    .blossom-row {
+      display: flex;
+      justify-content: center;
+      gap: 1.2rem;
+      padding: 1rem 0 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .blossom-row img {
+      width: 36px;
+      height: 36px;
+      filter: invert(1);       /* Turns black SVGs to white (dark bg rule) */
+      opacity: 0.2;
+      transition: opacity 0.4s, transform 0.4s;
+    }
+
+    .blossom-row img:hover {
+      opacity: 0.7;
+      transform: scale(1.3) rotate(15deg);
+    }
+
+    /* ==========================================================
+       MOOD BUTTONS
+       Pill-shaped buttons that switch the page's color mood.
+       Styled with Electric Blue borders and Light Blue text.
+       On hover they glow; when active they fill slightly.
+       ========================================================== */
+    .mood-bar {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.7rem;
+      padding: 1.2rem 1rem;
+    }
+
+    .mood-btn {
+      padding: 0.55rem 1.4rem;
+      border: 2px solid rgba(41,98,255,0.3);   /* Electric Blue at 30% */
+      border-radius: 999px;                      /* Full pill shape */
+      background: rgba(41,98,255,0.05);
+      color: #7EB8FF;                            /* Blossom Light Blue */
+      font-family: Calibri, sans-serif;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: all 0.3s;
+      letter-spacing: 0.06em;
+    }
+
+    .mood-btn:hover {
+      transform: scale(1.12);
+      border-color: #2962FF;
+      color: #fff;
+      box-shadow: 0 0 18px rgba(41,98,255,0.25);
+    }
+
+    .mood-btn.active {
+      background: rgba(41,98,255,0.15);
+      border-color: #2962FF;
+      color: #fff;
+    }
+
+    /* ==========================================================
+       DRAWING SECTION
+       Contains brush tools, color palette, the drawing canvas,
+       and save/mint buttons. The canvas has a frosted glass look
+       via backdrop-filter blur.
+       ========================================================== */
+    .draw-section {
+      text-align: center;
+      padding: 0.5rem 1rem 0.3rem;
+    }
+
+    .draw-section p {
+      font-size: 0.8rem;
+      opacity: 0.4;
+      margin-bottom: 0.5rem;
+      color: #8899AA;
+    }
+
+    /* Toolbar rows for brush types, colors, and actions */
+    .draw-tools {
+      display: flex;
+      justify-content: center;
+      gap: 0.4rem;
+      margin-bottom: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .draw-tools button {
+      padding: 0.3rem 0.7rem;
+      border: 1px solid rgba(41,98,255,0.2);
+      border-radius: 6px;
+      background: rgba(41,98,255,0.06);
+      color: #7EB8FF;
+      font-family: Calibri, sans-serif;
+      font-size: 0.75rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .draw-tools button:hover {
+      background: rgba(41,98,255,0.15);
+      color: #fff;
+    }
+
+    /* Highlight the currently active brush or color */
+    .draw-tools button.active-tool {
+      background: rgba(41,98,255,0.25);
+      border-color: #2962FF;
+      color: #fff;
+      box-shadow: 0 0 8px rgba(41,98,255,0.3);
+    }
+
+    /* Green-accented action buttons (save, mint) */
+    .draw-tools button.save-btn {
+      border-color: rgba(61,255,192,0.3);
+      color: #3DFFC0;               /* Blossom Mint Green */
+      background: rgba(61,255,192,0.06);
+    }
+
+    .draw-tools button.save-btn:hover {
+      background: rgba(61,255,192,0.15);
+      color: #fff;
+    }
+
+    /* Color swatch buttons in the palette row */
+    .color-swatch {
+      width: 24px !important;
+      height: 24px !important;
+      padding: 0 !important;
+      border-radius: 50% !important;    /* Circular swatches */
+      border: 2px solid rgba(255,255,255,0.15) !important;
+      min-width: 24px;
+    }
+
+    .color-swatch.active-tool {
+      border-color: #fff !important;
+      box-shadow: 0 0 10px rgba(255,255,255,0.4);
+      transform: scale(1.2);
+    }
+
+    /* Section labels for brush/color rows */
+    .tool-label {
+      font-size: 0.6rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: #8899AA;
+      opacity: 0.4;
+      margin-right: 0.3rem;
+      align-self: center;
+    }
+
+    /* The drawing canvas itself */
+    #draw-canvas {
+      border: 1px solid rgba(41,98,255,0.15);
+      border-radius: 12px;
+      cursor: crosshair;
+      display: block;
+      margin: 0 auto;
+      max-width: 95vw;
+      background: rgba(20,24,32,0.6);   /* Semi-transparent Dark Card */
+      backdrop-filter: blur(6px);         /* Frosted glass effect */
+    }
+
+    /* ==========================================================
+       FLIP CARD GRID
+       A responsive CSS Grid of 3D flip cards. Each card has a
+       front face (Blossom icon) and back face (Snapple fact).
+       Uses CSS perspective and backface-visibility for the
+       3D flip animation triggered by adding .flipped class.
+       ========================================================== */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1.2rem;
+      max-width: 880px;
+      margin: 1.5rem auto 2rem;
+      padding: 0 1.5rem;
+    }
+
+    .card {
+      position: relative;
+      height: 210px;
+      perspective: 600px;    /* Creates 3D depth for the flip */
+      cursor: pointer;
+    }
+
+    .card-inner {
+      width: 100%; height: 100%;
+      transition: transform 0.6s;
+      transform-style: preserve-3d;  /* Children exist in 3D space */
+      position: relative;
+    }
+
+    /* When .flipped is toggled, rotate the inner container 180deg */
+    .card.flipped .card-inner { transform: rotateY(180deg); }
+
+    /* Shared styles for both card faces */
+    .card-front, .card-back {
+      position: absolute;
+      width: 100%; height: 100%;
+      backface-visibility: hidden;  /* Hide the face when rotated away */
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      border-radius: 14px;
+      padding: 1rem;
+      text-align: center;
+      background: #141820;          /* Blossom Dark Card */
+      border: 1px solid #2A3040;    /* Blossom Divider */
+    }
+
+    /* Blossom icon on the card front (inverted to white) */
+    .card-front img.blossom-icon {
+      width: 72px;
+      height: 72px;
+      filter: invert(1);
+      opacity: 0.85;
+      transition: transform 0.3s;
+    }
+
+    /* Rotate icon slightly on card hover */
+    .card:hover .card-front img.blossom-icon {
+      transform: rotate(12deg) scale(1.1);
+    }
+
+    .card-front .label {
+      display: block;
+      font-size: 0.7rem;
+      margin-top: 0.6rem;
+      opacity: 0.35;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #8899AA;
+    }
+
+    /* The back face is pre-rotated 180deg so it faces correctly when flipped */
+    .card-back {
+      transform: rotateY(180deg);
+      font-size: 0.88rem;
+      line-height: 1.6;
+      color: #F0F4F8;
+    }
+
+    .card-back .fact-label {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 0.7rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: #2962FF;             /* Electric Blue accent */
+      margin-bottom: 0.5rem;
+    }
+
+    /* ==========================================================
+       SHUFFLE BUTTON ROW
+       Centers the "Shuffle Facts" button below the card grid.
+       ========================================================== */
+    .shuffle-row {
+      text-align: center;
+      padding: 0.5rem 0 0;
+    }
+
+    /* ==========================================================
+       CLICK PARTICLE BURSTS
+       When the user clicks anywhere on the page, colored circles
+       burst outward using CSS keyframe animation. Each particle
+       gets random direction via CSS custom properties --dx, --dy.
+       ========================================================== */
+    .particle {
+      position: fixed;
+      border-radius: 50%;
+      pointer-events: none;        /* Clicks pass through particles */
+      animation: burst 2s ease-out forwards;
+    }
+
+    @keyframes burst {
+      0%   { opacity: 1; transform: scale(1) translate(0, 0); }
+      100% { opacity: 0; transform: scale(0) translate(var(--dx), var(--dy)); }
+    }
+
+    /* ==========================================================
+       SPARK COUNTER
+       Shows total particle count from all clicks.
+       ========================================================== */
+    .counter {
+      text-align: center;
+      padding: 0.8rem;
+      font-size: 0.8rem;
+      color: #8899AA;
+      opacity: 0.4;
+    }
+
+    /* ==========================================================
+       FOOTER
+       Displays the MLow logo and a tagline. Logo fades in on hover.
+       ========================================================== */
+    footer {
+      text-align: center;
+      padding: 2rem 1rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    footer img.mlow-logo {
+      width: 80px;
+      opacity: 0.6;
+      transition: opacity 0.3s;
+    }
+
+    footer img.mlow-logo:hover {
+      opacity: 1;
+    }
+
+    footer .footer-text {
+      font-size: 0.7rem;
+      color: #8899AA;
+      opacity: 0.4;
+      letter-spacing: 0.08em;
+    }
+
+    /* ==========================================================
+       ACCENT BAR
+       A thin Electric Blue line used as a visual section divider
+       beneath the title (per Blossom brand pattern).
+       ========================================================== */
+    .accent-bar {
+      width: 60px;
+      height: 3px;
+      background: #2962FF;
+      margin: 0 auto 0.8rem;
+      border-radius: 2px;
+    }
+
+    /* ==========================================================
+       FLOATING GARDEN DECORATIONS
+       Large, nearly invisible Blossom icons fixed in the viewport
+       corners, creating the "Garden" generative pattern concept
+       from the Blossom brand system.
+       ========================================================== */
+    .garden-float {
+      position: fixed;
+      pointer-events: none;
+      z-index: 0;
+      filter: invert(1);
+      opacity: 0.03;
+    }
+
+    /* ==========================================================
+       MINT STATUS MODAL
+       Overlay that appears when the user initiates an NFT mint.
+       Shows wallet connection status, transaction progress,
+       and success/error messages.
+       ========================================================== */
+    .mint-overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.85);
+      z-index: 1000;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .mint-overlay.visible {
+      display: flex;
+    }
+
+    .mint-modal {
+      background: #141820;
+      border: 1px solid #2A3040;
+      border-radius: 16px;
+      padding: 2rem;
+      max-width: 420px;
+      width: 90%;
+      text-align: center;
+    }
+
+    .mint-modal h2 {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: 1.4rem;
+      letter-spacing: 0.1em;
+      margin-bottom: 1rem;
+      color: #fff;
+    }
+
+    .mint-modal p {
+      font-size: 0.85rem;
+      color: #8899AA;
+      line-height: 1.6;
+      margin-bottom: 1rem;
+    }
+
+    .mint-modal .mint-preview {
+      border-radius: 10px;
+      max-width: 100%;
+      margin-bottom: 1rem;
+      border: 1px solid #2A3040;
+    }
+
+    .mint-modal .mint-status {
+      font-size: 0.8rem;
+      color: #3DFFC0;
+      min-height: 1.4em;
+      margin-bottom: 1rem;
+    }
+
+    .mint-modal .mint-status.error {
+      color: #ff6b6b;
+    }
+
+    .mint-modal button {
+      padding: 0.6rem 1.8rem;
+      border: 2px solid #3DFFC0;
+      border-radius: 999px;
+      background: rgba(61,255,192,0.1);
+      color: #3DFFC0;
+      font-family: Calibri, sans-serif;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.3s;
+      margin: 0.3rem;
+    }
+
+    .mint-modal button:hover {
+      background: rgba(61,255,192,0.2);
+      color: #fff;
+    }
+
+    .mint-modal button.close-btn {
+      border-color: #8899AA;
+      color: #8899AA;
+      background: transparent;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ============================================================
+       BACKGROUND CANVAS
+       Full-viewport canvas for the generative particle animation.
+       Drawn every frame by requestAnimationFrame in JavaScript.
+       ============================================================ -->
+  <canvas id="bg-canvas"></canvas>
+
+  <!-- ============================================================
+       FLOATING BLOSSOM GARDEN DECORATIONS
+       Large, faint Blossom icons positioned at viewport edges.
+       They create ambient visual texture without competing with
+       the foreground content. CSS filter: invert(1) makes the
+       black SVGs appear white; opacity: 0.03 keeps them subtle.
+       ============================================================ -->
+  <img src="icons/Blossom-Icons-01.svg" class="garden-float" style="width:180px; top:10%; left:5%; transform:rotate(20deg);">
+  <img src="icons/Blossom-Icons-03.svg" class="garden-float" style="width:140px; top:60%; right:3%; transform:rotate(-15deg);">
+  <img src="icons/Blossom-Icons-05.svg" class="garden-float" style="width:200px; bottom:8%; left:12%; transform:rotate(45deg);">
+  <img src="icons/Blossom-Icons-07.svg" class="garden-float" style="width:120px; top:30%; right:10%; transform:rotate(70deg);">
+
+  <div class="content">
+    <!-- ============================================================
+         HEADER
+         Title + accent bar + instructions. The accent bar is a
+         Blossom brand pattern (thin Electric Blue rectangle).
+         ============================================================ -->
+    <header>
+      <h1>Mood Room</h1>
+      <div class="accent-bar"></div>
+      <p>Pick a mood. Draw on the canvas. Flip the cards. Click anywhere for sparks.</p>
+    </header>
+
+    <!-- ============================================================
+         BLOSSOM ICON STRIP
+         All 7 modular blossom icons displayed as interactive badges.
+         ============================================================ -->
+    <div class="blossom-row">
+      <img src="icons/Blossom-Icons-01.svg" alt="Blossom 1">
+      <img src="icons/Blossom-Icons-02.svg" alt="Blossom 2">
+      <img src="icons/Blossom-Icons-03.svg" alt="Blossom 3">
+      <img src="icons/Blossom-Icons-04.svg" alt="Blossom 4">
+      <img src="icons/Blossom-Icons-05.svg" alt="Blossom 5">
+      <img src="icons/Blossom-Icons-06.svg" alt="Blossom 6">
+      <img src="icons/Blossom-Icons-07.svg" alt="Blossom 7">
+    </div>
+
+    <!-- ============================================================
+         MOOD SELECTOR
+         Five mood buttons that change the background animation colors,
+         the drawing brush color, and the particle burst palette.
+         Clicking an active mood button deselects it (returns to default).
+         ============================================================ -->
+    <div class="mood-bar">
+      <button class="mood-btn" data-mood="sunset">Sunset</button>
+      <button class="mood-btn" data-mood="ocean">Ocean</button>
+      <button class="mood-btn" data-mood="forest">Forest</button>
+      <button class="mood-btn" data-mood="galaxy">Galaxy</button>
+      <button class="mood-btn" data-mood="midnight">Midnight</button>
+    </div>
+
+    <!-- ============================================================
+         DRAWING CANVAS + TOOLS
+         Three tool rows:
+           1. Brush types (13 different brushes)
+           2. Color palette (13 swatches + mood-linked option)
+           3. Actions (clear, save as PNG, mint as NFT)
+         The canvas is 700x280 internal pixels, CSS-scaled responsively.
+         ============================================================ -->
+    <div class="draw-section">
+      <p>Draw something below. Pick a brush and color, or let the mood set the vibe.</p>
+
+      <!-- Row 1: Brush type selector -->
+      <div class="draw-tools" id="brush-row">
+        <span class="tool-label">Brush:</span>
+      </div>
+
+      <!-- Row 2: Color palette -->
+      <div class="draw-tools" id="color-row">
+        <span class="tool-label">Color:</span>
+      </div>
+
+      <!-- Row 3: Action buttons -->
+      <div class="draw-tools">
+        <button id="btn-clear">Clear</button>
+        <button id="btn-save" class="save-btn">Save as PNG</button>
+        <button id="btn-mint" class="save-btn">Mint as NFT</button>
+      </div>
+
+      <canvas id="draw-canvas" width="700" height="280"></canvas>
+    </div>
+
+    <!-- ============================================================
+         FLIP CARDS
+         Dynamically generated from a pool of 100 Snapple Real Facts.
+         Six random facts are dealt on load; the Shuffle button redeals.
+         ============================================================ -->
+    <div class="grid" id="card-grid"></div>
+
+    <div class="shuffle-row">
+      <button id="btn-shuffle" class="mood-btn">Shuffle Facts</button>
+    </div>
+
+    <!-- Spark counter tracks total particles spawned from clicks -->
+    <div class="counter">Sparks: <strong id="click-count">0</strong></div>
+
+    <!-- ============================================================
+         FOOTER
+         MLow logo (white on transparent PNG) + project credit line.
+         ============================================================ -->
+    <footer>
+      <img src="MLOW-logo-white-transp-1500.png" class="mlow-logo" alt="MLow">
+      <span class="footer-text">GIS NYU / Interactive Web Project</span>
+    </footer>
+  </div>
+
+  <!-- ============================================================
+       MINT OVERLAY MODAL
+       Appears when user clicks "Mint as NFT". Shows a preview of
+       their drawing and walks them through wallet connection,
+       uploading to IPFS (simulated), and minting on-chain.
+       ============================================================ -->
+  <div class="mint-overlay" id="mint-overlay">
+    <div class="mint-modal">
+      <h2>Mint Your Art</h2>
+      <canvas id="mint-preview" class="mint-preview" width="350" height="140"></canvas>
+      <p>Your drawing will be minted as a unique 1/1 NFT on Ethereum.</p>
+      <div class="mint-status" id="mint-status"></div>
+      <button id="btn-do-mint">Connect Wallet + Mint</button>
+      <button class="close-btn" id="btn-close-mint">Cancel</button>
+    </div>
+  </div>
+
+  <script>
+    // ==============================================================
+    //  MOOD CONFIGURATION
+    //  Each mood defines three color arrays:
+    //    bg1: outer edge of the radial background gradient (darker)
+    //    bg2: center of the radial background gradient (lighter)
+    //    accent: color used for brush strokes, particles, and rings
+    //    particles: hex palette for click-burst particle colors
+    //  Colors smoothly interpolate (lerp) toward the target mood.
+    // ==============================================================
+    const moods = {
+      default:  { bg1: [13,13,13],    bg2: [20,24,32],    accent: [41,98,255],   particles: ['#2962FF','#7EB8FF','#3DFFC0','#00E676','#F0F4F8'] },
+      sunset:   { bg1: [60,10,5],     bg2: [90,30,0],     accent: [255,140,50],  particles: ['#ff4500','#ff6347','#ffa500','#ffd700','#ffe4b5'] },
+      ocean:    { bg1: [5,15,30],     bg2: [10,35,55],    accent: [50,180,255],  particles: ['#00bfff','#1e90ff','#87ceeb','#4682b4','#b0e0e6'] },
+      forest:   { bg1: [5,25,5],      bg2: [15,50,15],    accent: [0,230,118],   particles: ['#00E676','#3DFFC0','#32cd32','#228b22','#90ee90'] },
+      galaxy:   { bg1: [15,5,35],     bg2: [40,10,70],    accent: [180,100,255], particles: ['#9b59b6','#8e44ad','#d2b4de','#bb8fce','#e8b4f8'] },
+      midnight: { bg1: [5,5,5],       bg2: [10,10,10],    accent: [136,153,170], particles: ['#555','#777','#999','#bbb','#ddd'] },
+    };
+
+    // Current mood state: these arrays are continuously lerped toward the target
+    let currentMood = 'default';
+    let targetMood = moods.default;
+    let liveBg1 = [...moods.default.bg1];
+    let liveBg2 = [...moods.default.bg2];
+    let liveAccent = [...moods.default.accent];
+
+    // Linear interpolation helper: blends value a toward b by factor t
+    function lerp(a, b, t) { return a + (b - a) * t; }
+
+    // Applies lerp to each channel of an RGB color array
+    function lerpColor(cur, target, t) {
+      return cur.map((c, i) => lerp(c, target[i], t));
+    }
+
+    // ==============================================================
+    //  GENERATIVE BACKGROUND ANIMATION
+    //  A full-viewport canvas renders:
+    //    1. A radial gradient that shifts with the active mood
+    //    2. Expanding concentric rings pulsing from center
+    //    3. 180 flow-field particles that drift in organic paths
+    //       using sine/cosine noise for their angle of movement
+    // ==============================================================
+    const bgCanvas = document.getElementById('bg-canvas');
+    const bgCtx = bgCanvas.getContext('2d');
+    let bgW, bgH;
+
+    // Keep the background canvas sized to the full window
+    function resizeBg() {
+      bgW = bgCanvas.width = window.innerWidth;
+      bgH = bgCanvas.height = window.innerHeight;
+    }
+    resizeBg();
+    window.addEventListener('resize', resizeBg);
+
+    const NUM_PARTICLES = 180;
+    const bgParticles = [];
+
+    // Each FlowParticle drifts through a vector field and fades in/out
+    class FlowParticle {
+      constructor() { this.reset(); }
+
+      // Place particle at a random position with random size/speed/lifespan
+      reset() {
+        this.x = Math.random() * bgW;
+        this.y = Math.random() * bgH;
+        this.size = 1 + Math.random() * 2.5;
+        this.speed = 0.3 + Math.random() * 0.7;
+        this.life = 0;
+        this.maxLife = 300 + Math.random() * 400;
+      }
+
+      // Move along a flow field angle computed from sine/cosine noise
+      update(time) {
+        const scale = 0.002;
+        const angle = Math.sin(this.x * scale + time * 0.0003) * Math.PI +
+                      Math.cos(this.y * scale + time * 0.0002) * Math.PI;
+        this.x += Math.cos(angle) * this.speed;
+        this.y += Math.sin(angle) * this.speed;
+        this.life++;
+        // Reset if lifespan expired or drifted off screen
+        if (this.life > this.maxLife || this.x < -20 || this.x > bgW + 20 || this.y < -20 || this.y > bgH + 20) {
+          this.reset();
+        }
+      }
+
+      // Draw with alpha that fades in then out over the particle's life
+      draw(ctx) {
+        const alpha = Math.sin((this.life / this.maxLife) * Math.PI) * 0.5;
+        const [r, g, b] = liveAccent;
+        ctx.fillStyle = `rgba(${r|0},${g|0},${b|0},${alpha})`;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Initialize all background particles
+    for (let i = 0; i < NUM_PARTICLES; i++) bgParticles.push(new FlowParticle());
+
+    let ringPhase = 0; // Controls the expanding ring animation
+
+    // Main background draw function, called every animation frame
+    function drawBg(time) {
+      // Smoothly interpolate current colors toward the target mood
+      liveBg1 = lerpColor(liveBg1, targetMood.bg1, 0.02);
+      liveBg2 = lerpColor(liveBg2, targetMood.bg2, 0.02);
+      liveAccent = lerpColor(liveAccent, targetMood.accent, 0.02);
+
+      // Draw radial gradient background
+      const grad = bgCtx.createRadialGradient(bgW/2, bgH/2, 0, bgW/2, bgH/2, bgW * 0.7);
+      grad.addColorStop(0, `rgb(${liveBg2[0]|0},${liveBg2[1]|0},${liveBg2[2]|0})`);
+      grad.addColorStop(1, `rgb(${liveBg1[0]|0},${liveBg1[1]|0},${liveBg1[2]|0})`);
+      bgCtx.fillStyle = grad;
+      bgCtx.fillRect(0, 0, bgW, bgH);
+
+      // Draw 5 expanding concentric rings that fade out as they grow
+      ringPhase += 0.008;
+      const [ar, ag, ab] = liveAccent;
+      for (let i = 0; i < 5; i++) {
+        const radius = ((ringPhase + i * 0.2) % 1) * bgW * 0.6;
+        const alpha = (1 - (ringPhase + i * 0.2) % 1) * 0.05;
+        bgCtx.strokeStyle = `rgba(${ar|0},${ag|0},${ab|0},${alpha})`;
+        bgCtx.lineWidth = 1.5;
+        bgCtx.beginPath();
+        bgCtx.arc(bgW / 2, bgH / 2, radius, 0, Math.PI * 2);
+        bgCtx.stroke();
+      }
+
+      // Update and draw all flow-field particles
+      bgParticles.forEach(p => { p.update(time); p.draw(bgCtx); });
+    }
+
+    // ==============================================================
+    //  MOOD BUTTONS
+    //  Clicking a mood button sets the target colors for the
+    //  background, brush, and particles. Clicking the already-active
+    //  button deselects it and returns to default Blossom blue.
+    // ==============================================================
+    const moodBtns = document.querySelectorAll('.mood-btn');
+    moodBtns.forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wasActive = btn.classList.contains('active');
+        moodBtns.forEach(b => b.classList.remove('active'));
+        if (wasActive) {
+          // Deselect: return to default Blossom palette
+          currentMood = 'default';
+          targetMood = moods.default;
+        } else {
+          // Select new mood
+          currentMood = btn.dataset.mood;
+          targetMood = moods[currentMood];
+          btn.classList.add('active');
+        }
+      });
+    });
+
+    // ==============================================================
+    //  CLICK PARTICLE BURSTS
+    //  Every click on the page spawns 6 to 10 colored circles that
+    //  fly outward using CSS animations. The particle colors come
+    //  from the active mood's palette.
+    // ==============================================================
+    let clickCount = 0;
+    const countEl = document.getElementById('click-count');
+
+    document.body.addEventListener('click', (e) => {
+      const colors = targetMood.particles;
+      const count = 6 + Math.floor(Math.random() * 5);
+      for (let i = 0; i < count; i++) {
+        const p = document.createElement('div');
+        p.classList.add('particle');
+        const size = 5 + Math.random() * 12;
+        // Random direction for each particle via CSS custom properties
+        const dx = (Math.random() - 0.5) * 200;
+        const dy = -50 - Math.random() * 180;
+        p.style.setProperty('--dx', dx + 'px');
+        p.style.setProperty('--dy', dy + 'px');
+        p.style.width = size + 'px';
+        p.style.height = size + 'px';
+        p.style.left = (e.clientX - size / 2) + 'px';
+        p.style.top = (e.clientY - size / 2) + 'px';
+        p.style.background = colors[Math.floor(Math.random() * colors.length)];
+        document.body.appendChild(p);
+        // Remove the particle element after its animation completes
+        setTimeout(() => p.remove(), 2000);
+      }
+      clickCount += count;
+      countEl.textContent = clickCount;
+    });
+
+    // ==============================================================
+    //  DRAWING CANVAS SETUP
+    // ==============================================================
+    const drawCanvas = document.getElementById('draw-canvas');
+    const drawCtx = drawCanvas.getContext('2d');
+    let drawing = false;      // Whether the user is currently drawing
+    let lastPos = null;       // Last cursor position for connected strokes
+    let brushMode = 'thin';   // Currently selected brush type
+    let brushColorOverride = null; // null = use mood color; string = manual color
+
+    // Scale the canvas display size responsively (internal resolution stays 700x280)
+    function resizeDrawCanvas() {
+      const maxW = Math.min(700, window.innerWidth - 40);
+      drawCanvas.style.width = maxW + 'px';
+      drawCanvas.style.height = (maxW * 0.4) + 'px';
+    }
+    resizeDrawCanvas();
+    window.addEventListener('resize', resizeDrawCanvas);
+
+    // Convert mouse/touch screen coordinates to canvas pixel coordinates
+    function getDrawPos(e) {
+      const rect = drawCanvas.getBoundingClientRect();
+      const touch = e.touches ? e.touches[0] : e;
+      return {
+        x: (touch.clientX - rect.left) * (drawCanvas.width / rect.width),
+        y: (touch.clientY - rect.top) * (drawCanvas.height / rect.height),
+      };
+    }
+
+    // Returns the current brush color: either user-selected or mood-linked
+    function getBrushColor(alpha) {
+      if (brushColorOverride) return brushColorOverride;
+      const [r, g, b] = liveAccent;
+      return `rgba(${r|0},${g|0},${b|0},${alpha || 0.8})`;
+    }
+
+    // ==============================================================
+    //  13 BRUSH TYPES
+    //  Each brush has a name (for the button) and a draw function
+    //  that receives the canvas context, position, and last position.
+    // ==============================================================
+    const brushTypes = [
+      {
+        name: 'Thin',
+        // Simple small circle at cursor position
+        draw(ctx, pos) {
+          ctx.fillStyle = getBrushColor(0.9);
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      },
+      {
+        name: 'Thick',
+        // Larger circle for bold strokes
+        draw(ctx, pos) {
+          ctx.fillStyle = getBrushColor(0.8);
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, 8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      },
+      {
+        name: 'Spray',
+        // Scattered random dots around the cursor (airbrush effect)
+        draw(ctx, pos) {
+          ctx.fillStyle = getBrushColor(0.5);
+          for (let i = 0; i < 15; i++) {
+            const ox = (Math.random() - 0.5) * 35;
+            const oy = (Math.random() - 0.5) * 35;
+            ctx.beginPath();
+            ctx.arc(pos.x + ox, pos.y + oy, 1 + Math.random(), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      },
+      {
+        name: 'Glow',
+        // Soft radial gradient that creates a neon glow effect
+        draw(ctx, pos) {
+          const grad = ctx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 18);
+          grad.addColorStop(0, getBrushColor(0.6));
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, 18, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      },
+      {
+        name: 'Square',
+        // Draws filled squares instead of circles
+        draw(ctx, pos) {
+          ctx.fillStyle = getBrushColor(0.8);
+          ctx.fillRect(pos.x - 5, pos.y - 5, 10, 10);
+        }
+      },
+      {
+        name: 'Diamond',
+        // Rotated square creating a diamond shape
+        draw(ctx, pos) {
+          ctx.fillStyle = getBrushColor(0.8);
+          ctx.save();
+          ctx.translate(pos.x, pos.y);
+          ctx.rotate(Math.PI / 4); // 45 degree rotation
+          ctx.fillRect(-5, -5, 10, 10);
+          ctx.restore();
+        }
+      },
+      {
+        name: 'Star',
+        // Five-pointed star stamp at each cursor point
+        draw(ctx, pos) {
+          ctx.fillStyle = getBrushColor(0.85);
+          ctx.beginPath();
+          for (let i = 0; i < 5; i++) {
+            const angle = (i * 4 * Math.PI) / 5 - Math.PI / 2;
+            const r = 7;
+            const method = i === 0 ? 'moveTo' : 'lineTo';
+            ctx[method](pos.x + Math.cos(angle) * r, pos.y + Math.sin(angle) * r);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+      },
+      {
+        name: 'Ribbon',
+        // Connected line from last position to current (ribbon effect)
+        draw(ctx, pos, last) {
+          ctx.strokeStyle = getBrushColor(0.7);
+          ctx.lineWidth = 3;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(last ? last.x : pos.x, last ? last.y : pos.y);
+          ctx.lineTo(pos.x, pos.y);
+          ctx.stroke();
+        }
+      },
+      {
+        name: 'Splatter',
+        // Random sized dots scattered in a wide radius (paint splatter)
+        draw(ctx, pos) {
+          for (let i = 0; i < 8; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const dist = Math.random() * 25;
+            const size = 1 + Math.random() * 4;
+            ctx.fillStyle = getBrushColor(0.3 + Math.random() * 0.5);
+            ctx.beginPath();
+            ctx.arc(
+              pos.x + Math.cos(angle) * dist,
+              pos.y + Math.sin(angle) * dist,
+              size, 0, Math.PI * 2
+            );
+            ctx.fill();
+          }
+        }
+      },
+      {
+        name: 'Dash',
+        // Short horizontal dashes along the stroke path
+        draw(ctx, pos) {
+          ctx.strokeStyle = getBrushColor(0.8);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(pos.x - 6, pos.y);
+          ctx.lineTo(pos.x + 6, pos.y);
+          ctx.stroke();
+        }
+      },
+      {
+        name: 'Fur',
+        // Multiple thin lines radiating outward (fur/hair texture)
+        draw(ctx, pos) {
+          ctx.strokeStyle = getBrushColor(0.4);
+          ctx.lineWidth = 0.5;
+          for (let i = 0; i < 6; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const len = 5 + Math.random() * 12;
+            ctx.beginPath();
+            ctx.moveTo(pos.x, pos.y);
+            ctx.lineTo(pos.x + Math.cos(angle) * len, pos.y + Math.sin(angle) * len);
+            ctx.stroke();
+          }
+        }
+      },
+      {
+        name: 'Pixel',
+        // Snaps to a 6px grid for a retro pixelated look
+        draw(ctx, pos) {
+          ctx.fillStyle = getBrushColor(0.9);
+          const grid = 6;
+          const gx = Math.floor(pos.x / grid) * grid;
+          const gy = Math.floor(pos.y / grid) * grid;
+          ctx.fillRect(gx, gy, grid, grid);
+        }
+      },
+      {
+        name: 'Calligraphy',
+        // Angled ellipse that mimics a calligraphy pen nib
+        draw(ctx, pos) {
+          ctx.fillStyle = getBrushColor(0.85);
+          ctx.save();
+          ctx.translate(pos.x, pos.y);
+          ctx.rotate(-Math.PI / 6); // 30 degree tilt
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 8, 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      },
+    ];
+
+    // ==============================================================
+    //  13 COLOR PALETTE + MOOD OPTION
+    //  "Mood" uses the live accent color from the active mood.
+    //  The other 13 are fixed color swatches the user can pick.
+    // ==============================================================
+    const colorPalette = [
+      { name: 'Mood',    hex: null },           // null = use mood accent color
+      { name: '',        hex: '#FFFFFF' },       // White
+      { name: '',        hex: '#2962FF' },       // Electric Blue (Blossom)
+      { name: '',        hex: '#7EB8FF' },       // Light Blue (Blossom)
+      { name: '',        hex: '#3DFFC0' },       // Mint Green (Blossom)
+      { name: '',        hex: '#00E676' },       // Electric Green (Blossom)
+      { name: '',        hex: '#FF4444' },       // Red
+      { name: '',        hex: '#FF9800' },       // Orange
+      { name: '',        hex: '#FFEB3B' },       // Yellow
+      { name: '',        hex: '#E040FB' },       // Magenta
+      { name: '',        hex: '#7C4DFF' },       // Deep Purple
+      { name: '',        hex: '#FF80AB' },       // Pink
+      { name: '',        hex: '#00BCD4' },       // Cyan
+      { name: '',        hex: '#8D6E63' },       // Brown
+    ];
+
+    // ==============================================================
+    //  BUILD BRUSH + COLOR UI
+    //  Dynamically creates buttons for each brush type and color
+    //  swatch, and wires up click handlers to select them.
+    // ==============================================================
+    const brushRow = document.getElementById('brush-row');
+    const colorRow = document.getElementById('color-row');
+
+    // Create a button for each brush type
+    brushTypes.forEach((b, i) => {
+      const btn = document.createElement('button');
+      btn.textContent = b.name;
+      btn.dataset.brush = i;
+      if (i === 0) btn.classList.add('active-tool'); // Default: Thin
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        brushMode = i;
+        // Update active state visual
+        brushRow.querySelectorAll('button').forEach(x => x.classList.remove('active-tool'));
+        btn.classList.add('active-tool');
+      });
+      brushRow.appendChild(btn);
+    });
+
+    // Create a swatch button for each color
+    colorPalette.forEach((c, i) => {
+      const btn = document.createElement('button');
+      if (c.hex) {
+        // Colored circular swatch
+        btn.className = 'color-swatch';
+        btn.style.background = c.hex;
+        btn.title = c.hex;
+      } else {
+        // "Mood" text button (uses the live accent color)
+        btn.textContent = c.name;
+        btn.title = 'Use mood color';
+      }
+      if (i === 0) btn.classList.add('active-tool'); // Default: Mood
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        brushColorOverride = c.hex; // null for mood, hex string for fixed color
+        colorRow.querySelectorAll('button').forEach(x => x.classList.remove('active-tool'));
+        btn.classList.add('active-tool');
+      });
+      colorRow.appendChild(btn);
+    });
+
+    // ==============================================================
+    //  DRAWING ENGINE
+    //  Handles mouse and touch events to draw on the canvas using
+    //  the currently selected brush type and color.
+    // ==============================================================
+
+    // Dispatches to the active brush type's draw function
+    function drawStroke(pos) {
+      const brush = brushTypes[brushMode] || brushTypes[0];
+      brush.draw(drawCtx, pos, lastPos);
+      lastPos = pos;
+    }
+
+    // Mouse events for desktop drawing
+    drawCanvas.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      drawing = true;
+      lastPos = null;
+      drawStroke(getDrawPos(e));
+    });
+    drawCanvas.addEventListener('mousemove', (e) => {
+      if (drawing) drawStroke(getDrawPos(e));
+    });
+    drawCanvas.addEventListener('mouseup', () => { drawing = false; lastPos = null; });
+    drawCanvas.addEventListener('mouseleave', () => { drawing = false; lastPos = null; });
+
+    // Touch events for mobile drawing
+    drawCanvas.addEventListener('touchstart', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      drawing = true; lastPos = null;
+      drawStroke(getDrawPos(e));
+    });
+    drawCanvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (drawing) drawStroke(getDrawPos(e));
+    });
+    drawCanvas.addEventListener('touchend', () => { drawing = false; lastPos = null; });
+
+    // Clear button wipes the drawing canvas
+    document.getElementById('btn-clear').addEventListener('click', (e) => {
+      e.stopPropagation();
+      drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    });
+
+    // ==============================================================
+    //  SAVE DRAWING AS PNG
+    //  Converts the canvas to a PNG data URL and triggers a download.
+    // ==============================================================
+    document.getElementById('btn-save').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const link = document.createElement('a');
+      link.download = 'mood-room-drawing.png';
+      link.href = drawCanvas.toDataURL('image/png');
+      link.click();
+    });
+
+    // ==============================================================
+    //  NFT MINTING
+    //  Uses ethers.js to connect to MetaMask (or any injected wallet),
+    //  then mints the drawing as an NFT. The flow:
+    //    1. User clicks "Mint as NFT" to open the mint modal
+    //    2. A preview of their drawing is shown in the modal
+    //    3. User clicks "Connect Wallet + Mint"
+    //    4. We request wallet connection via window.ethereum
+    //    5. The drawing is converted to a data URL (simulating IPFS)
+    //    6. We call the mint function on a smart contract
+    //  NOTE: This uses a placeholder contract address. For production,
+    //  replace with your deployed ERC-721 contract address and ABI.
+    // ==============================================================
+    const mintOverlay = document.getElementById('mint-overlay');
+    const mintStatus = document.getElementById('mint-status');
+    const mintPreview = document.getElementById('mint-preview');
+    const mintPreviewCtx = mintPreview.getContext('2d');
+
+    // Open the mint modal and show a preview of the current drawing
+    document.getElementById('btn-mint').addEventListener('click', (e) => {
+      e.stopPropagation();
+      // Copy the drawing canvas into the smaller preview canvas
+      mintPreviewCtx.clearRect(0, 0, mintPreview.width, mintPreview.height);
+      mintPreviewCtx.drawImage(drawCanvas, 0, 0, mintPreview.width, mintPreview.height);
+      mintStatus.textContent = '';
+      mintStatus.className = 'mint-status';
+      mintOverlay.classList.add('visible');
+    });
+
+    // Close the mint modal
+    document.getElementById('btn-close-mint').addEventListener('click', (e) => {
+      e.stopPropagation();
+      mintOverlay.classList.remove('visible');
+    });
+
+    // Close modal when clicking the dark overlay background
+    mintOverlay.addEventListener('click', (e) => {
+      if (e.target === mintOverlay) mintOverlay.classList.remove('visible');
+    });
+
+    // Main mint function: connects wallet and initiates the on-chain transaction
+    document.getElementById('btn-do-mint').addEventListener('click', async (e) => {
+      e.stopPropagation();
+
+      // Step 1: Check if MetaMask or another wallet provider is available
+      if (typeof window.ethereum === 'undefined') {
+        mintStatus.textContent = 'No wallet detected. Please install MetaMask.';
+        mintStatus.className = 'mint-status error';
+        return;
+      }
+
+      try {
+        // Step 2: Request wallet connection (prompts user in MetaMask)
+        mintStatus.textContent = 'Connecting wallet...';
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const signer = await provider.getSigner();
+        const address = await signer.getAddress();
+        mintStatus.textContent = `Connected: ${address.slice(0,6)}...${address.slice(-4)}`;
+
+        // Step 3: Prepare the artwork as a data URL (this simulates IPFS upload)
+        // In production, you would upload to IPFS/Arweave and get a token URI
+        mintStatus.textContent = 'Preparing artwork for on-chain storage...';
+        const imageDataUrl = drawCanvas.toDataURL('image/png');
+
+        // Step 4: Build the token metadata (ERC-721 standard)
+        const metadata = {
+          name: 'Mood Room Drawing #' + Date.now(),
+          description: 'Created in the Blossom Mood Room. A unique 1/1 generative drawing.',
+          image: imageDataUrl,
+          attributes: [
+            { trait_type: 'Mood', value: currentMood },
+            { trait_type: 'Brush', value: brushTypes[brushMode].name },
+          ]
+        };
+
+        // Step 5: Call the mint function on the smart contract
+        // PLACEHOLDER: Replace this contract address and ABI with your deployed NFT contract
+        const CONTRACT_ADDRESS = '0x0000000000000000000000000000000000000000';
+        const ABI = [
+          'function mint(address to, string memory tokenURI) public payable returns (uint256)'
+        ];
+
+        mintStatus.textContent = 'Sending mint transaction...';
+        const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+
+        // Encode metadata as a data URI for the tokenURI
+        // In production, this would be an IPFS gateway URL like ipfs://Qm...
+        const tokenURI = 'data:application/json;base64,' + btoa(JSON.stringify(metadata));
+
+        // Send the mint transaction (user confirms in wallet)
+        const tx = await contract.mint(address, tokenURI);
+        mintStatus.textContent = 'Transaction submitted. Waiting for confirmation...';
+
+        // Wait for the transaction to be mined
+        const receipt = await tx.wait();
+        mintStatus.textContent = 'Minted successfully! TX: ' + receipt.hash.slice(0,10) + '...';
+        mintStatus.className = 'mint-status';
+
+      } catch (err) {
+        // Handle user rejection or any error during the process
+        console.error('Mint error:', err);
+        if (err.code === 4001 || err.code === 'ACTION_REJECTED') {
+          mintStatus.textContent = 'Transaction cancelled by user.';
+        } else {
+          mintStatus.textContent = 'Error: ' + (err.reason || err.message || 'Unknown error');
+        }
+        mintStatus.className = 'mint-status error';
+      }
+    });
+
+    // ==============================================================
+    //  100 SNAPPLE REAL FACTS
+    //  A pool of trivia facts displayed on the flip cards.
+    //  Six random facts are selected on page load and when the
+    //  user clicks the "Shuffle Facts" button.
+    // ==============================================================
+    const snappleFacts = [
+      "A goldfish's attention span is three seconds.",
+      "Animals that lay eggs don't have belly buttons.",
+      "Beavers can hold their breath for 45 minutes underwater.",
+      "Slugs have 4 noses.",
+      "Camels have 3 eyelids.",
+      "Honey bees can fly at 15 miles per hour.",
+      "A queen bee can lay 800 to 1,500 eggs per day.",
+      "Bees have 5 eyes.",
+      "The average housefly lives for about one month.",
+      "Mosquitoes are attracted to people who have recently eaten bananas.",
+      "Flamingos are pink because they eat shrimp.",
+      "Emus and kangaroos cannot walk backward.",
+      "Cats have over 100 vocal cords.",
+      "Camel's milk does not curdle.",
+      "All porcupines float in water.",
+      "Termites outweigh humans ten to one.",
+      "Hummingbirds weigh less than a penny.",
+      "A jellyfish is 95% water.",
+      "Children grow faster in the spring.",
+      "Broccoli is the only vegetable that is also a flower.",
+      "Almonds are part of the peach family.",
+      "Alaska has the highest percentage of people who walk to work.",
+      "The San Francisco cable cars are the only mobile National Monuments.",
+      "The state of Maine has 62 lighthouses.",
+      "Honey is the only food that does not spoil.",
+      "The Hawaiian alphabet has only 12 letters.",
+      "A ball of glass will bounce higher than a ball of rubber.",
+      "Chewing gum while peeling onions will prevent you from crying.",
+      "On average, a human will spend up to 2 weeks kissing in a lifetime.",
+      "Fish have eyelids.",
+      "There are one million ants for every person on Earth.",
+      "A goldfish kept in a dark room will eventually turn white.",
+      "Termites eat wood twice as fast when listening to rock music.",
+      "Elephants sleep only about 2 hours a day.",
+      "A duck's quack does not echo.",
+      "Snails breathe through their feet.",
+      "An ant's sense of smell is stronger than a dog's.",
+      "Frogs cannot swallow with their eyes open.",
+      "A cat's jaw cannot move sideways.",
+      "Bullfrogs do not sleep.",
+      "Elephants can swim up to 20 miles a day.",
+      "Elephants are the only mammals that cannot jump.",
+      "Giraffes have no vocal cords.",
+      "Cats can hear ultrasound.",
+      "Mosquitoes have 47 teeth.",
+      "The tongue is the fastest healing part of the body.",
+      "Pigs can get sunburn.",
+      "The lifespan of a taste bud is 10 days.",
+      "Americans eat about 18 acres of pizza every day.",
+      "There are 18 different animal shapes in the Animal Crackers cookie zoo.",
+      "No word in the English language rhymes with month.",
+      "A jiffy is an actual unit of time, equal to 1/100th of a second.",
+      "There is a town called Big Ugly in West Virginia.",
+      "The average person uses 150 gallons of water per day for personal use.",
+      "The average person spends 2 weeks waiting for a traffic light to change.",
+      "You share your birthday with at least 9 million other people in the world.",
+      "The average person makes about 1,140 phone calls per year.",
+      "The average person spends 2 years on the phone in a lifetime.",
+      "No piece of paper can be folded more than 7 times.",
+      "Alaska is the most eastern and most western state in the United States.",
+      "There are 119 grooves on the edge of a quarter.",
+      "About 18% of animal owners share their bed with their pet.",
+      "Alaska has more caribou than people.",
+      "August has the highest percentage of births.",
+      "Googol is a number: 1 followed by 100 zeros.",
+      "Oysters can change their gender back and forth.",
+      "The Mona Lisa has no eyebrows.",
+      "A ten gallon hat actually holds less than one gallon.",
+      "The average raindrop falls at 7 miles per hour.",
+      "Fish can drown.",
+      "Lizards communicate by doing push ups.",
+      "A squid's eyeballs can grow to the size of a volleyball.",
+      "The average American eats about 35,000 cookies in a lifetime.",
+      "Wild turkeys can run at speeds of up to 20 miles per hour.",
+      "Standing directly under the moon makes you weigh slightly less.",
+      "Chewing gum while walking burns about 20 calories per hour.",
+      "A one minute kiss burns 26 calories.",
+      "Frowning burns more calories than smiling.",
+      "Walking on hard dirt burns about 7% more calories than walking on pavement.",
+      "You weigh less at the top of a mountain than at sea level.",
+      "Smelling apples or bananas can help you lose weight.",
+      "Only male turkeys gobble.",
+      "Dalmatians are born completely white.",
+      "A tortoise can live to be over 150 years old.",
+      "A panda's diet is 99% bamboo.",
+      "Starfish can turn their stomachs inside out.",
+      "Hummingbirds are the only birds that can fly backward.",
+      "Penguins can swim but cannot fly.",
+      "Ducks cannot walk without bobbing their heads.",
+      "Beavers in prehistoric times were as large as bears.",
+      "A pigeon's feathers weigh more than its bones.",
+      "A hummingbird's heart beats about 1,400 times per minute.",
+      "Dragonflies have six legs but cannot walk.",
+      "Penguins have an organ above their eyes that converts seawater to freshwater.",
+      "Crocodiles cannot move their tongues.",
+      "Honeybees navigate by using the sun as a compass.",
+      "A strawberry is the only fruit with seeds on the outside.",
+      "The Caspian Sea is actually a lake.",
+      "Caterpillars have about 2,000 muscles.",
+      "A blue whale's heart is about the size of a small car.",
+    ];
+
+    // ==============================================================
+    //  FLIP CARD SYSTEM
+    //  Blossom icons used as the card front images. Six random
+    //  Snapple facts are assigned each time cards are built.
+    // ==============================================================
+    const cardIcons = [
+      'icons/Blossom-Icons-01.svg',
+      'icons/Blossom-Icons-02.svg',
+      'icons/Blossom-Icons-03.svg',
+      'icons/Blossom-Icons-05.svg',
+      'icons/Blossom-Icons-06.svg',
+      'icons/Blossom-Icons-07.svg',
+    ];
+
+    // Fisher-Yates shuffle: returns a new randomly ordered copy of the array
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    // Build 6 cards with random facts and Blossom icon fronts
+    function buildCards() {
+      const grid = document.getElementById('card-grid');
+      grid.innerHTML = '';
+      const picked = shuffle(snappleFacts).slice(0, 6); // Pick 6 random facts
+      picked.forEach((fact, i) => {
+        const icon = cardIcons[i % cardIcons.length]; // Cycle through icons
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <div class="card-inner">
+            <div class="card-front">
+              <img src="${icon}" class="blossom-icon" alt="Blossom">
+              <span class="label">Click to flip</span>
+            </div>
+            <div class="card-back">
+              <div class="fact-label">Snapple Real Fact</div>
+              ${fact}
+            </div>
+          </div>`;
+        grid.appendChild(card);
+      });
+      initCardListeners(); // Attach flip event handlers to the new cards
+    }
+
+    // ==============================================================
+    //  CARD FLIP EVENT HANDLING
+    //  Uses mousedown/mouseup with distance tracking to distinguish
+    //  between a clean click (flip) and a mouse drag (3D tilt).
+    //  The 3D tilt effect on mousemove was previously fighting with
+    //  the click handler, causing unreliable flips. The fix: only
+    //  toggle .flipped if the mouse moved less than 5px total.
+    // ==============================================================
+    function initCardListeners() {
+      document.querySelectorAll('.card').forEach(card => {
+        let startX = 0;
+        let startY = 0;
+
+        // Record starting position on mousedown
+        card.addEventListener('mousedown', (e) => {
+          startX = e.clientX;
+          startY = e.clientY;
+        });
+
+        // On mouseup, check if it was a clean click or a drag
+        card.addEventListener('mouseup', (e) => {
+          e.stopPropagation();
+          const dx = Math.abs(e.clientX - startX);
+          const dy = Math.abs(e.clientY - startY);
+          // Only flip if the cursor barely moved (clean click, not a tilt drag)
+          if (dx < 5 && dy < 5) {
+            card.classList.toggle('flipped');
+          }
+        });
+
+        // 3D tilt effect: rotate the card based on cursor position within the card
+        card.addEventListener('mousemove', (e) => {
+          const rect = card.getBoundingClientRect();
+          const rx = ((e.clientY - rect.top) / rect.height - 0.5) * -12;  // Tilt on X axis
+          const ry = ((e.clientX - rect.left) / rect.width - 0.5) * 12;   // Tilt on Y axis
+          // Only apply tilt when the card is showing its front face
+          if (!card.classList.contains('flipped')) {
+            card.querySelector('.card-inner').style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+          }
+        });
+
+        // Reset tilt when cursor leaves the card
+        card.addEventListener('mouseleave', () => {
+          const inner = card.querySelector('.card-inner');
+          inner.style.transform = card.classList.contains('flipped') ? 'rotateY(180deg)' : '';
+        });
+
+        // Touch support: simple tap to flip (no tilt on mobile)
+        card.addEventListener('touchend', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          card.classList.toggle('flipped');
+        });
+      });
+    }
+
+    // Shuffle button: deals 6 new random facts from the pool
+    document.getElementById('btn-shuffle').addEventListener('click', (e) => {
+      e.stopPropagation();
+      buildCards();
+    });
+
+    // Build the initial set of cards on page load
+    buildCards();
+
+    // ==============================================================
+    //  MAIN ANIMATION LOOP
+    //  Calls drawBg() every frame via requestAnimationFrame to keep
+    //  the background particles and color transitions running smoothly.
+    // ==============================================================
+    function animate(time) {
+      drawBg(time);
+      requestAnimationFrame(animate);
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
