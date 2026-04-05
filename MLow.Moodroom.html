@@ -6,8 +6,11 @@
   <title>MLow's Mood Room / Blossom</title>
 
   <!-- ============================================================
-       SELF-CONTAINED: No external dependencies.
-       All assets (SVGs, logo, fonts) are inlined.
+       EXTERNAL DEPENDENCIES
+       - Playfair Display: Serif display font (Georgia web substitute
+         per Blossom brand guidelines)
+       - ethers.js v6: Ethereum library for wallet connection and
+         Self-contained interactive art piece
        ============================================================ -->
 
   <style>
@@ -616,7 +619,7 @@
         <button id="btn-save" class="save-btn">Save as PNG</button>
       </div>
 
-      <canvas id="draw-canvas" width="700" height="280"></canvas>
+      <canvas id="draw-canvas" width="900" height="500"></canvas>
     </div>
 
     <!-- ============================================================
@@ -845,12 +848,19 @@
     let brushMode = 'thin';   // Currently selected brush type
     let brushColorOverride = null; // null = use mood color; string = manual color
 
-    // Scale the canvas display size responsively (internal resolution stays 700x280)
+    // Scale the canvas display size responsively (internal resolution stays 900x500)
     function resizeDrawCanvas() {
-      const maxW = Math.min(700, window.innerWidth - 40);
+      const maxW = Math.min(900, window.innerWidth - 40);
       drawCanvas.style.width = maxW + 'px';
-      drawCanvas.style.height = (maxW * 0.4) + 'px';
+      drawCanvas.style.height = (maxW * (500/900)) + 'px';
     }
+
+    // Fill canvas with a dark background so saved PNGs aren't transparent
+    function fillCanvasBackground() {
+      drawCtx.fillStyle = '#141820';
+      drawCtx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
+    }
+    fillCanvasBackground();
     resizeDrawCanvas();
     window.addEventListener('resize', resizeDrawCanvas);
 
@@ -1158,6 +1168,7 @@
     document.getElementById('btn-clear').addEventListener('click', (e) => {
       e.stopPropagation();
       drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+      fillCanvasBackground();
     });
 
     // ==============================================================
@@ -1366,52 +1377,18 @@
 
     // ==============================================================
     //  CARD FLIP EVENT HANDLING
-    //  Uses mousedown/mouseup with distance tracking to distinguish
-    //  between a clean click (flip) and a mouse drag (3D tilt).
-    //  The 3D tilt effect on mousemove was previously fighting with
-    //  the click handler, causing unreliable flips. The fix: only
-    //  toggle .flipped if the mouse moved less than 5px total.
+    //  Simple click-to-flip. No mousemove tilt effect, which was
+    //  previously causing unreliable flip behavior.
     // ==============================================================
     function initCardListeners() {
       document.querySelectorAll('.card').forEach(card => {
-        let startX = 0;
-        let startY = 0;
-
-        // Record starting position on mousedown
-        card.addEventListener('mousedown', (e) => {
-          startX = e.clientX;
-          startY = e.clientY;
-        });
-
-        // On mouseup, check if it was a clean click or a drag
-        card.addEventListener('mouseup', (e) => {
+        // Click to toggle the .flipped class (triggers CSS 3D rotation)
+        card.addEventListener('click', (e) => {
           e.stopPropagation();
-          const dx = Math.abs(e.clientX - startX);
-          const dy = Math.abs(e.clientY - startY);
-          // Only flip if the cursor barely moved (clean click, not a tilt drag)
-          if (dx < 5 && dy < 5) {
-            card.classList.toggle('flipped');
-          }
+          card.classList.toggle('flipped');
         });
 
-        // 3D tilt effect: rotate the card based on cursor position within the card
-        card.addEventListener('mousemove', (e) => {
-          const rect = card.getBoundingClientRect();
-          const rx = ((e.clientY - rect.top) / rect.height - 0.5) * -12;  // Tilt on X axis
-          const ry = ((e.clientX - rect.left) / rect.width - 0.5) * 12;   // Tilt on Y axis
-          // Only apply tilt when the card is showing its front face
-          if (!card.classList.contains('flipped')) {
-            card.querySelector('.card-inner').style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
-          }
-        });
-
-        // Reset tilt when cursor leaves the card
-        card.addEventListener('mouseleave', () => {
-          const inner = card.querySelector('.card-inner');
-          inner.style.transform = card.classList.contains('flipped') ? 'rotateY(180deg)' : '';
-        });
-
-        // Touch support: simple tap to flip (no tilt on mobile)
+        // Touch support: tap to flip on mobile
         card.addEventListener('touchend', (e) => {
           e.stopPropagation();
           e.preventDefault();

@@ -198,12 +198,19 @@
     let brushMode = 'thin';   // Currently selected brush type
     let brushColorOverride = null; // null = use mood color; string = manual color
 
-    // Scale the canvas display size responsively (internal resolution stays 700x280)
+    // Scale the canvas display size responsively (internal resolution stays 900x500)
     function resizeDrawCanvas() {
-      const maxW = Math.min(700, window.innerWidth - 40);
+      const maxW = Math.min(900, window.innerWidth - 40);
       drawCanvas.style.width = maxW + 'px';
-      drawCanvas.style.height = (maxW * 0.4) + 'px';
+      drawCanvas.style.height = (maxW * (500/900)) + 'px';
     }
+
+    // Fill canvas with a dark background so saved PNGs aren't transparent
+    function fillCanvasBackground() {
+      drawCtx.fillStyle = '#141820';
+      drawCtx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
+    }
+    fillCanvasBackground();
     resizeDrawCanvas();
     window.addEventListener('resize', resizeDrawCanvas);
 
@@ -511,6 +518,7 @@
     document.getElementById('btn-clear').addEventListener('click', (e) => {
       e.stopPropagation();
       drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+      fillCanvasBackground();
     });
 
     // ==============================================================
